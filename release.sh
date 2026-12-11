@@ -5,6 +5,10 @@ cd "$(dirname "$0")"
 VERSION="$(cat VERSION)"
 KEY="${SONGBUCKET_KEY:-$HOME/.config/songbucket/update-key}"
 [ -f "$KEY" ] || { echo "No signing key at $KEY"; exit 1; }
+# A fresh clone has no sharing.json, so use the copy kept next to the key.
+if [ ! -f sharing.json ] && [ -f "$HOME/.config/songbucket/sharing.json" ]; then
+  cp "$HOME/.config/songbucket/sharing.json" sharing.json
+fi
 [ -f sharing.json ] || { echo "No sharing.json, so the release could not share songs"; exit 1; }
 if grep -qE 'sb_secret_|service_role' sharing.json; then echo "sharing.json holds a secret key"; exit 1; fi
 [ -z "$(git status --porcelain)" ] || { echo "Commit your changes first"; exit 1; }
