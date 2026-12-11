@@ -82,6 +82,6 @@ git commit -q -m "Release $VERSION"
 git tag -a "v$VERSION" -m "Song Bucket $VERSION"
 git push -q --atomic origin main "v$VERSION"
 gh release create "v$VERSION" --verify-tag --title "Song Bucket $VERSION" --notes-file dist/notes.md \
-  dist/Song-Bucket.zip dist/SongBucket-update.zip dist/SongBucket-update.zip.sig ||
+  dist/Song-Bucket.dmg dist/SongBucket-update.zip dist/SongBucket-update.zip.sig ||
   fail "The tag is pushed but the release failed. Retry with:
-gh release create v$VERSION --verify-tag --notes-file dist/notes.md dist/Song-Bucket.zip dist/SongBucket-update.zip dist/SongBucket-update.zip.sig"
+gh release create v$VERSION --verify-tag --notes-file dist/notes.md dist/Song-Bucket.dmg dist/SongBucket-update.zip dist/SongBucket-update.zip.sig"

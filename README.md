@@ -8,8 +8,8 @@ it. After seven days it floats away. Not a playlist.
 
 ## Install
 
-1. Download **Song-Bucket.zip** from the [latest release](https://github.com/danielsamson/song-bucket/releases/latest).
-2. Unzip it and drag **Song Bucket** into Applications.
+1. Download **Song-Bucket.dmg** from the [latest release](https://github.com/danielsamson/song-bucket/releases/latest).
+2. Open it and drag **Song Bucket** into Applications.
 3. Open it. macOS will say it can't verify the app, because it isn't notarised
    by Apple. Click **Done**, then go to System Settings > Privacy & Security and
    click **Open Anyway**.
