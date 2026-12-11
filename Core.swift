@@ -272,7 +272,7 @@ enum Lookup {
             guard let title = d["title"] as? String else { throw unreadable }
             var channel = d["author_name"] as? String ?? "YouTube"
             if channel.hasSuffix(" - Topic") { channel = String(channel.dropLast(" - Topic".count)) }
-            return make(title, channel, artwork: d["thumbnail_url"] as? String)
+            return make(title, channel, artwork: (d["thumbnail_url"] as? String)?.replacingOccurrences(of: "/hqdefault.jpg", with: "/mqdefault.jpg"))
         case .tidal:
             let html = String(decoding: try await fetch(URL(string: "https://tidal.com/browse/track/\(link.id)")!), as: UTF8.self)
             // Tidal's page title reads "Artist - Title".

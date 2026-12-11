@@ -22,7 +22,9 @@ struct GlassBackground: NSViewRepresentable {
 
 extension Song {
     var artworkURL: URL? {
-        artwork.flatMap { URL(string: $0.replacingOccurrences(of: "100x100bb", with: "600x600bb")) }
+        artwork.flatMap { URL(string: $0.replacingOccurrences(of: "100x100bb", with: "600x600bb")
+        // YouTube's default thumbnail has black bars baked in; this one is plain 16:9.
+        .replacingOccurrences(of: "/hqdefault.jpg", with: "/mqdefault.jpg")) }
     }
     func fractionLeft(at now: Date) -> Double {
         max(0, min(1, 1 - now.timeIntervalSince(addedAt) / lifetime))
@@ -42,14 +44,43 @@ struct Artwork: View {
     }
 }
 
-/// Where a song comes from, and whether it is a mix.
+/// Where a song comes from: a small round badge with a simple mark in the service's colour.
+/// Mixes get the same badge; hover shows the full name.
 struct SourceChip: View {
     let song: Song
     var body: some View {
-        Text(song.isMix ? "Mix · \(song.service.label)" : song.service.label)
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(.ultraThinMaterial, in: Capsule())
+        ZStack {
+            Circle().fill(song.service.badgeColor)
+            mark.foregroundStyle(.white)
+        }
+        .frame(width: 20, height: 20)
+        .overlay(Circle().strokeBorder(.white.opacity(0.28), lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+        .opacity(0.9)
+        .help(song.isMix ? "Mix · \(song.service.label)" : song.service.label)
+        .accessibilityLabel(song.isMix ? "Mix on \(song.service.label)" : song.service.label)
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let logo = Logos.image(for: song.service) {
+            Image(nsImage: logo).renderingMode(.template).resizable().scaledToFit()
+                .frame(width: 11, height: 11)
+        }
+    }
+}
+
+extension Service {
+    var badgeColor: Color {
+        switch self {
+        case .spotify: Color(red: 0.12, green: 0.72, blue: 0.33)
+        case .appleMusic: Color(red: 0.98, green: 0.17, blue: 0.33)
+        case .youtube: Color(red: 0.93, green: 0.1, blue: 0.1)
+        case .deezer: Color(red: 0.55, green: 0.25, blue: 0.9)
+        case .tidal: Color.black
+        case .soundcloud: Color(red: 1.0, green: 0.4, blue: 0.0)
+        case .mixcloud: Color(red: 0.2, green: 0.45, blue: 0.75)
+        case .nts: Color(red: 0.12, green: 0.12, blue: 0.12)
+        }
     }
 }
 

@@ -71,4 +71,4 @@ the public key in `Update.swift`. If you fork, make your own key with
 
 ## License
 
-[MIT](LICENSE). Not affiliated with Spotify, Apple, Google, Deezer, Tidal, SoundCloud, Mixcloud, NTS or Supabase.
+[MIT](LICENSE). Not affiliated with Spotify, Apple, Google, Deezer, Tidal, SoundCloud, Mixcloud, NTS or Supabase. Service names and logos belong to their owners and are shown only to say where a song is from; the glyphs come from [Simple Icons](https://simpleicons.org) (CC0), and the NTS logo from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:NTS_Radio_logo.svg) (public domain).
