@@ -148,6 +148,21 @@ enum Tests {
         check(NowPlaying.spotifyStarted(id, before: "playing\nspotify:track:other", now: "playing\nspotify:track:swapped"), "another copy of the song counts")
         check(NowPlaying.spotifyStarted(id, before: "playing\nspotify:track:other", now: "playing\nspotify:ad:123"), "an ad counts")
 
+        // What the players report, in detail.
+        let spDetail = NowPlaying.parseDetail("Spotify", "playing\nspotify:track:6DLIA4CxJsCYISx81qob0H\nFasso\nEboni Band\nhttps://i.scdn.co/image/abc\n226000")
+        check(spDetail?.id == "6DLIA4CxJsCYISx81qob0H" && spDetail?.title == "Fasso" && spDetail?.artwork == "https://i.scdn.co/image/abc" && spDetail?.seconds == 226, "spotify detail")
+        check(NowPlaying.parseDetail("Spotify", "paused\nspotify:track:6DLIA4CxJsCYISx81qob0H\nFasso\nEboni Band\n\n1000") == nil, "paused is not listening")
+        check(NowPlaying.parseDetail("Spotify", "playing\nspotify:ad:123\nAd\nSpotify\n\n30000") == nil, "ads are not shared")
+        check(NowPlaying.parseDetail("Spotify", "playing\nspotify:track:6DLIA4CxJsCYISx81qob0H\nFasso\nEboni Band\nhttps://evil.example/x.png\n226000")?.artwork == nil, "odd cover dropped")
+        check(NowPlaying.parseDetail("Music", "playing\nDigital Love\nDaft Punk\n301")?.service == .appleMusic, "music detail")
+
+        let heard = #"[{"device":"device-aaaa-1111","name":"Ana","service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"Fasso","artist":"Eboni Band","artwork":"https://i.scdn.co/image/abc","updatedAt":1700000000},{"device":"bad","name":"X","service":"spotify","title":"T","artist":"A","updatedAt":1700000000},{"device":"device-bbbb-2222","name":"Sam","service":"tidal","title":"T","artist":"A","updatedAt":1700000000},{"device":"device-cccc-3333","name":"Joe","service":"appleMusic","title":"Digital Love","artist":"Daft Punk","updatedAt":1700000000}]"#
+        let dec4 = JSONDecoder(); dec4.dateDecodingStrategy = .secondsSince1970
+        let listeners = try dec4.listeners(from: Data(heard.utf8))
+        check(listeners.map(\.name) == ["Ana", "Joe"], "only well-formed listeners are kept")
+        check(listeners[0].song?.id == "spotify:6DLIA4CxJsCYISx81qob0H" && listeners[1].song == nil, "a listener with no song id can't be played directly")
+        check(!listeners[0].isLive(at: listeners[0].updatedAt.addingTimeInterval(300)) && listeners[0].isLive(at: listeners[0].updatedAt.addingTimeInterval(60)), "a listener fades after a few minutes")
+
         // An older bucket entry must not break loading, and a newer service must not either.
         let mixed = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000},{"service":"futureService","trackID":"x","title":"A","artist":"B","addedBy":"c","addedAt":1700000000}]"#
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970

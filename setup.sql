@@ -60,6 +60,24 @@ create table if not exists public.reactions (
 alter table public.reactions enable row level security;
 revoke all on public.reactions from anon, authenticated;
 
+-- Who is listening to what right now. One row per person per bucket, replaced as the song changes,
+-- gone when they stop, and never kept as history.
+create table if not exists public.listening (
+  code text not null references public.buckets on delete cascade,
+  device text not null check (device ~ '^[A-Za-z0-9-]{8,64}$'),
+  name text not null check (char_length(name) between 1 and 60),
+  service text not null check (service in ('spotify', 'appleMusic')),
+  track_id text check (track_id is null or case when service = 'spotify' then track_id ~ '^[A-Za-z0-9]{1,40}$'
+                                              else track_id ~ '^[0-9]{1,20}$' end),
+  title text not null check (char_length(title) between 1 and 300),
+  artist text not null check (char_length(artist) <= 300),
+  artwork text check (artwork is null or (artwork ~ '^https://' and char_length(artwork) <= 600)),
+  updated_at timestamptz not null default now(),
+  primary key (code, device)
+);
+alter table public.listening enable row level security;
+revoke all on public.listening from anon, authenticated;
+
 -- Facts about the app itself, such as the newest release. Written by the release script, never by the app.
 create table if not exists public.app_info (key text primary key, value text not null);
 alter table public.app_info enable row level security;
@@ -236,6 +254,51 @@ begin
     set emoji = excluded.emoji, name = excluded.name, created_at = now();
 end $$;
 
+create or replace function public.set_listening(
+  p_code text, p_device text, p_name text, p_service text, p_title text, p_artist text,
+  p_track_id text default null, p_artwork text default null
+) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.buckets where code = p_code) then
+    raise exception 'No bucket has that invite code.';
+  end if;
+  -- Tidies itself: anything nobody has refreshed for an hour is gone.
+  delete from public.listening where updated_at < now() - interval '1 hour';
+  if (select count(*) from public.listening where code = p_code) >= 30
+     and not exists (select 1 from public.listening where code = p_code and device = p_device) then
+    raise exception 'Too many people are sharing in this bucket.';
+  end if;
+  if p_artwork is not null and p_artwork !~ '^https://([a-z0-9-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|ytimg\.com|dzcdn\.net|tidal\.com|sndcdn\.com|mixcloud\.com|ntslive\.co\.uk)/' then
+    p_artwork := null;
+  end if;
+  insert into public.listening (code, device, name, service, track_id, title, artist, artwork)
+  values (p_code, p_device, p_name, p_service, p_track_id, p_title, p_artist, p_artwork)
+  on conflict (code, device) do update
+    set name = excluded.name, service = excluded.service, track_id = excluded.track_id,
+        title = excluded.title, artist = excluded.artist, artwork = excluded.artwork, updated_at = now();
+end $$;
+
+create or replace function public.stop_listening(p_code text, p_device text) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.listening where code = p_code and device = p_device;
+$$;
+
+create or replace function public.list_listening(p_code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.buckets where code = p_code) then
+    raise exception 'No bucket has that invite code.';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('device', device, 'name', name, 'service', service, 'trackID', track_id,
+      'title', title, 'artist', artist, 'artwork', artwork, 'updatedAt', extract(epoch from updated_at))
+      order by updated_at desc)
+    from public.listening
+    where code = p_code and updated_at > now() - interval '3 minutes'
+  ), '[]'::jsonb);
+end $$;
+
 create or replace function public.latest_version() returns text
 language sql security definer set search_path = '' stable as $$
   select value from public.app_info where key = 'latest_version';
@@ -249,8 +312,10 @@ $$;
 revoke all on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
   public.add_song_v2(text, text, text, text, text, text, text, int, text, text),
-  public.remove_song(text, text, text), public.latest_version(), public.react(text, text, text, text, text, text) from public;
+  public.remove_song(text, text, text), public.latest_version(), public.react(text, text, text, text, text, text),
+  public.set_listening(text, text, text, text, text, text, text, text), public.stop_listening(text, text), public.list_listening(text) from public;
 grant execute on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
   public.add_song_v2(text, text, text, text, text, text, text, int, text, text),
-  public.remove_song(text, text, text), public.latest_version(), public.react(text, text, text, text, text, text) to anon;
+  public.remove_song(text, text, text), public.latest_version(), public.react(text, text, text, text, text, text),
+  public.set_listening(text, text, text, text, text, text, text, text), public.stop_listening(text, text), public.list_listening(text) to anon;

@@ -70,6 +70,27 @@ struct Remote {
                                      "p_device": device, "p_name": String(name.prefix(60)), "p_emoji": emoji])
     }
 
+    /// Says what you're listening to, for the friends in this bucket.
+    func setListening(code: String, device: String, name: String, service: Service, trackID: String?,
+                      title: String, artist: String, artwork: String?) async throws {
+        var args: [String: Any] = ["p_code": code, "p_device": device, "p_name": String(name.prefix(60)),
+                                   "p_service": service.rawValue, "p_title": String(title.prefix(300)),
+                                   "p_artist": String(artist.prefix(300))]
+        if let trackID { args["p_track_id"] = trackID }
+        if let artwork { args["p_artwork"] = artwork }
+        _ = try await call("set_listening", args)
+    }
+
+    func stopListening(code: String, device: String) async throws {
+        _ = try await call("stop_listening", ["p_code": code, "p_device": device])
+    }
+
+    func listening(in code: String) async throws -> [Listener] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return try decoder.listeners(from: try await call("list_listening", ["p_code": code]))
+    }
+
     /// The newest released version, which the release script writes down.
     func latestVersion() async throws -> String? {
         try JSONDecoder().decode(String?.self, from: try await call("latest_version", [:]))

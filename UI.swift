@@ -94,6 +94,99 @@ struct NoteBar: View {
     }
 }
 
+/// A friend's little circle: their cover if there is one, their initial otherwise.
+struct ChatHead: View {
+    let name: String
+    let artwork: String?
+    var dimmed = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var pulse = false
+
+    private var initial: String { String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased() }
+    private var colour: Color {
+        let hue = Double(name.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 360 }) / 360
+        return Color(hue: hue, saturation: 0.55, brightness: 0.75)
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().fill(colour)
+            if let art = artwork.flatMap(URL.init(string:)) {
+                AsyncImage(url: art) { $0.resizable().scaledToFill() } placeholder: { Color.clear }.clipShape(Circle())
+            } else {
+                Text(initial).font(.system(size: 14, weight: .bold, design: .rounded))
+            }
+        }
+        .frame(width: 30, height: 30)
+        .overlay(alignment: .bottomTrailing) {
+            if artwork != nil {
+                Text(initial).font(.system(size: 8, weight: .heavy, design: .rounded))
+                    .frame(width: 14, height: 14).background(colour, in: Circle())
+                    .overlay(Circle().stroke(.black.opacity(0.4), lineWidth: 1)).offset(x: 3, y: 3)
+            }
+        }
+        .overlay(Circle().strokeBorder(.white.opacity(dimmed ? 0.2 : 0.7), lineWidth: 1.5))
+        // A slow glow says it's playing right now.
+        .background(Circle().fill(.white.opacity(pulse ? 0 : 0.25)).scaleEffect(pulse ? 1.45 : 1))
+        .opacity(dimmed ? 0.55 : 1)
+        .onAppear {
+            guard !still, !dimmed else { return }
+            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) { pulse = true }
+        }
+    }
+}
+
+/// Friends who are listening right now, and your own switch for going private.
+struct ListeningRow: View {
+    @ObservedObject var bucket: Bucket
+    @State private var hovered: String?
+
+    private var caption: String {
+        if let id = hovered {
+            if id == "me" {
+                if bucket.goPrivate { return "You're private. Tap to share again." }
+                if let t = bucket.myTrack { return "You · \(t.title) — \(t.artist). Tap to go private." }
+                return "Sharing when you play something. Tap to go private."
+            }
+            if let l = bucket.listeningNow.first(where: { $0.id == id }) { return "\(l.name) · \(l.title) — \(l.artist)" }
+        }
+        let n = bucket.listeningNow.count
+        if n > 0 { return n == 1 ? "1 listening now" : "\(n) listening now" }
+        return bucket.goPrivate ? "You're private" : "Nobody else is listening"
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if bucket.sharesHere {
+                ZStack {
+                    ChatHead(name: "You", artwork: bucket.myTrack?.artwork, dimmed: bucket.goPrivate || bucket.myTrack == nil)
+                    if bucket.goPrivate { Image(systemName: "eye.slash.fill").font(.system(size: 12)).shadow(radius: 2) }
+                }
+                .contentShape(Circle())
+                .onTapGesture { bucket.togglePrivate() }
+                .onHover { hovered = $0 ? "me" : nil }
+                .help(bucket.goPrivate ? "Share what you're listening to again" : "Go private")
+            }
+            ForEach(bucket.listeningNow) { l in
+                ChatHead(name: l.name, artwork: l.artwork)
+                    .contentShape(Circle())
+                    .onTapGesture { bucket.playListening(l) }
+                    .onHover { hovered = $0 ? l.id : nil }
+                    .contextMenu {
+                        if let song = l.song { Button("Add to \(bucket.room?.name ?? "bucket")") { bucket.add(song.webURL?.absoluteString ?? "") } }
+                    }
+                    .transition(.scale.combined(with: .opacity))
+            }
+            Text(caption).font(.system(size: 11)).opacity(0.7).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 34)
+        .animation(Motion.quick, value: bucket.listeningNow.map(\.id))
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// Where a song comes from: a small round badge with a simple mark in the service's colour.
 /// Mixes get the same badge; hover shows the full name.
 struct SourceChip: View {
@@ -434,6 +527,7 @@ struct ContentView: View {
             header
             if let update = bucket.update { updateBanner(update.version) }
             if bucket.rooms.count > 1 { switcher }
+            if bucket.sharesHere || !bucket.listeningNow.isEmpty { ListeningRow(bucket: bucket) }
             if bucket.songs.isEmpty { empty } else { songs }
             if bucket.noting != nil { NoteBar(bucket: bucket).transition(.move(edge: .bottom).combined(with: .opacity)) }
             if !bucket.status.isEmpty {
@@ -757,6 +851,12 @@ struct SettingsView: View {
             Text(Remote.display(room.code))
                 .font(.system(size: 11, design: .rounded)).opacity(0.65).textSelection(.enabled)
                 .lineLimit(1).minimumScaleFactor(0.7)
+            if bucket.canShare {
+                Toggle("Share what I'm listening to", isOn: Binding(get: { bucket.isSharing(room.code) },
+                                                                     set: { bucket.setSharing(room.code, $0) }))
+                    .toggleStyle(.switch).controlSize(.mini).font(.system(size: 11))
+                    .help("Friends in this bucket see the Spotify or Apple Music song you're playing. Nothing is kept afterwards.")
+            }
             HStack {
                 Button("Copy Invite") {
                     NSPasteboard.general.clearContents()

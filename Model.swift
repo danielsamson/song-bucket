@@ -29,6 +29,17 @@ final class Bucket: ObservableObject {
     /// Per bucket, the newest song already announced, so only later ones notify.
     private var announced = UserDefaults.standard.dictionary(forKey: "announced") as? [String: Double] ?? [:]
     private var lastNudge = Date.distantPast
+    private var tick = 0
+    /// Buckets where you share what you're listening to. Off until you turn it on.
+    @Published private(set) var sharingRooms = Set(UserDefaults.standard.stringArray(forKey: "sharingRooms") ?? [])
+    /// A quick way to stop sharing without changing the settings.
+    @Published private(set) var goPrivate = false
+    /// Friends listening right now, by bucket.
+    @Published private(set) var listening: [String: [Listener]] = [:]
+    /// What you're sending out, if anything.
+    @Published private(set) var myTrack: NowPlaying.Detail?
+    private var sentTo = Set<String>()
+    private var appleIDs: [String: String?] = [:]
     /// Songs you've played, so the ones you haven't stand out. Only on this Mac.
     @Published private var played = Set(UserDefaults.standard.stringArray(forKey: "played") ?? [])
     /// Reactions already announced, so each notifies once.
@@ -184,8 +195,78 @@ final class Bucket: ObservableObject {
     /// Fetches what everyone has added, for every bucket. The app calls this every few seconds.
     func refresh() {
         prune()
+        tick += 1
+        // Listening changes slowly, so it's looked at every other time.
+        if tick % 2 == 0 { heartbeat() }
         for room in rooms { refresh(room.code) }
         nudgeForUpdate()
+    }
+
+    func isSharing(_ code: String) -> Bool { sharingRooms.contains(code) }
+    var sharesHere: Bool { current.map(sharingRooms.contains) ?? false }
+    var listeningNow: [Listener] { (listening[current ?? ""] ?? []).filter { $0.isLive(at: now) } }
+
+    func setSharing(_ code: String, _ on: Bool) {
+        if on { sharingRooms.insert(code) } else { sharingRooms.remove(code) }
+        UserDefaults.standard.set(Array(sharingRooms), forKey: "sharingRooms")
+        if on { heartbeat() } else { stopSharing(in: [code]) }
+    }
+
+    func togglePrivate() {
+        goPrivate.toggle()
+        if goPrivate { stopSharing(in: sentTo); myTrack = nil } else { heartbeat() }
+    }
+
+    private func stopSharing(in codes: Set<String>) {
+        guard let remote, !codes.isEmpty else { return }
+        sentTo.subtract(codes)
+        let device = deviceID
+        Task { for code in codes { try? await remote.stopListening(code: code, device: device) } }
+    }
+
+    /// Tells the buckets you share with what is playing, or that nothing is.
+    private func heartbeat() {
+        guard let remote else { return }
+        let codes = sharingRooms.filter { c in rooms.contains { $0.code == c } }
+        guard !codes.isEmpty, !goPrivate, let d = NowPlaying.detail() else {
+            myTrack = nil
+            stopSharing(in: sentTo)
+            return
+        }
+        myTrack = d
+        let device = deviceID, who = name
+        Task {
+            var id = d.id
+            if d.service == .appleMusic {
+                // Apple Music only says the title, so find the song once per track.
+                let key = "\(d.artist)|\(d.title)"
+                if let known = appleIDs[key] { id = known } else {
+                    id = await Lookup.appleLink(title: d.title, artist: d.artist, seconds: d.seconds)?.id
+                    appleIDs[key] = id
+                    if appleIDs.count > 50 { appleIDs.removeAll() }
+                }
+            }
+            for code in codes {
+                try? await remote.setListening(code: code, device: device, name: who, service: d.service, trackID: id,
+                                               title: d.title, artist: d.artist, artwork: d.artwork)
+            }
+            sentTo = codes
+        }
+    }
+
+    /// Plays what a friend is listening to, in your player.
+    func playListening(_ l: Listener) {
+        if let song = l.song { play(song); return }
+        let term = "\(l.artist) \(l.title)".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        let url: String
+        switch player {
+        case .spotify: url = "spotify:search:\(term)"
+        case .appleMusic: url = "music://music.apple.com/\(Lookup.homeCountry)/search?term=\(term)"
+        case .youtube: url = "https://music.youtube.com/search?q=\(term)"
+        case .deezer: url = "https://www.deezer.com/search/\(term)"
+        default: url = "https://listen.tidal.com/search?q=\(term)"
+        }
+        if let url = URL(string: url), NSWorkspace.shared.open(url) { status = "Searching for \(l.title)" }
     }
 
     /// The database knows about a new release the moment it is out, so there's no waiting for the next GitHub check.
@@ -229,6 +310,7 @@ final class Bucket: ObservableObject {
 
     private func refresh(_ code: String) {
         guard let remote else { return }
+        let pollListening = tick % 2 == 0   // decided now, not after the wait
         Task {
             do {
                 let latest = try await remote.songs(in: code)
@@ -239,6 +321,9 @@ final class Bucket: ObservableObject {
                 now = Date()
                 unreachable.remove(code)
                 if latest != contents[code] { store(latest, in: code) }
+                if pollListening, let heard = try? await remote.listening(in: code) {
+                    listening[code] = heard.filter { $0.device != deviceID }
+                }
                 announce(latest, code: code, name: rooms[i].name)
                 announceReactions(latest, room: rooms[i].name, code: code)
                 if seen[code] == nil { setSeen(code) }   // nothing is "new" when you first arrive
@@ -317,6 +402,8 @@ final class Bucket: ObservableObject {
         rooms.removeAll { $0.code == code }
         saveRooms()
         contents[code] = nil
+        listening[code] = nil
+        if sharingRooms.contains(code) { setSharing(code, false) }
         unreachable.remove(code)
         seen[code] = nil
         announced[code] = nil
