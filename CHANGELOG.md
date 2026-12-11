@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 - 2026-12-11
+
+- Add a short optional note to a song, shown when you hover it
+
 ## 0.3.2 - 2026-12-11
 
 - Searching from a YouTube Music song now includes the artist
