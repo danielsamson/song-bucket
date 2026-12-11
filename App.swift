@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 final class Panel: NSPanel {
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDr
     private var item: NSStatusItem!
     private var panel: Panel!
     private var settings: NSWindow?
+    private var updateWatch: AnyCancellable?
     private var isSetUp: Bool { UserDefaults.standard.bool(forKey: "setUp") }
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -43,7 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDr
         panel.onClose = { [unowned self] in hide() }
 
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = menuBarIcon()
+        updateWatch = bucket.$update.map { $0 != nil }.removeDuplicates().sink { [unowned self] waiting in
+            item.button?.image = menuBarIcon(updateWaiting: waiting)
+        }
         item.button?.target = self
         item.button?.action = #selector(toggle)
         // Songs can be dropped straight onto the menu bar icon.

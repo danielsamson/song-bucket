@@ -1,7 +1,8 @@
 import AppKit
 
 /// A bucket with a record peeking out, as a template image so it follows the menu bar's colour.
-func menuBarIcon() -> NSImage {
+/// A dot in the corner means an update is waiting.
+func menuBarIcon(updateWaiting: Bool = false) -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
         NSColor.black.set()
         // Record: the top half of a disc with a hole in it.
@@ -22,9 +23,16 @@ func menuBarIcon() -> NSImage {
         body.curve(to: NSPoint(x: 4.1, y: 2.2), controlPoint1: NSPoint(x: 4.9, y: 1), controlPoint2: NSPoint(x: 4.4, y: 1.4))
         body.close()
         body.fill()
+        if updateWaiting {
+            // Clear a gap around the dot so it reads as separate from the record.
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: NSRect(x: 10.5, y: 10.5, width: 8.5, height: 8.5)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSBezierPath(ovalIn: NSRect(x: 12, y: 12, width: 5.5, height: 5.5)).fill()
+        }
         return true
     }
     image.isTemplate = true
-    image.accessibilityDescription = "Song Bucket"
+    image.accessibilityDescription = updateWaiting ? "Song Bucket, update available" : "Song Bucket"
     return image
 }
