@@ -8,7 +8,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 for ARCH in arm64 x86_64; do   # Apple silicon and Intel
   swiftc -O -target $ARCH-apple-macos14.0 -parse-as-library \
-    Core.swift Share.swift Update.swift Model.swift UI.swift Logos.swift Motion.swift MenuIcon.swift App.swift -o "$TMP/$ARCH"
+    Core.swift Share.swift Update.swift Model.swift UI.swift Logos.swift NowPlaying.swift Motion.swift MenuIcon.swift App.swift -o "$TMP/$ARCH"
 done
 lipo -create "$TMP/arm64" "$TMP/x86_64" -output "$APP/Contents/MacOS/SongBucket"
 
@@ -33,7 +33,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Song Bucket asks Spotify to play the song you click.</string>
+<key>NSAppleEventsUsageDescription</key><string>Song Bucket asks Spotify to play the song you click, and Spotify or Music which song is playing so you can share it.</string>
 </dict></plist>
 PLIST
 if [ -f sharing.json ]; then

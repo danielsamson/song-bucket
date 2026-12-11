@@ -488,6 +488,9 @@ struct ContentView: View {
                     .font(.system(size: 11)).opacity(0.65)
             }
             Spacer()
+            Button { bucket.addNowPlaying() } label: { RoundIcon(name: "waveform") }
+                .help("Add what's playing in Spotify or Apple Music")
+                .accessibilityLabel("Add the song that's playing")
             Button { bucket.paste() } label: { RoundIcon(name: "plus") }
                 .help("Add the copied song link (⌘V)")
             Button { bucket.pinned.toggle() } label: { RoundIcon(name: bucket.pinned ? "pin.fill" : "pin") }

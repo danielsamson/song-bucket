@@ -95,6 +95,18 @@ enum Tests {
         let dec2 = JSONDecoder(); dec2.dateDecodingStrategy = .secondsSince1970
         check((try? dec2.songs(from: Data(withNote.utf8)).first?.note) == "play loud", "note comes through from the bucket")
 
+        // What the players report.
+        check(NowPlaying.parse("Spotify", "playing\nspotify:track:6DLIA4CxJsCYISx81qob0H\n")?.playing == true, "spotify now playing")
+        check(NowPlaying.parse("Spotify", "paused\nspotify:track:6DLIA4CxJsCYISx81qob0H")?.playing == false, "spotify paused")
+        check(NowPlaying.parse("Spotify", "playing\nspotify:ad:abc") == nil, "spotify ads are not songs")
+        check(NowPlaying.parse("Spotify", "playing\nspotify:local:a:b") == nil, "local files are not shareable")
+        check(NowPlaying.parse("Music", "playing\nNever Gonna Leave You\nEvans Pyramid\n405")?.found
+              == .appleMusic(title: "Never Gonna Leave You", artist: "Evans Pyramid", seconds: 405), "music now playing")
+        check(NowPlaying.parse("Music", "stopped\n") == nil, "nothing loaded")
+        let link = await Lookup.appleLink(title: "Never Gonna Leave You", artist: "Evans Pyramid", seconds: 405)
+        check(link?.id == "880856564", "music track matched on Apple Music (live)")
+        check(await Lookup.appleLink(title: "zzqx not a real song", artist: "nobody qq", seconds: 100) == nil, "unmatched track gives nothing")
+
         // An older bucket entry must not break loading, and a newer service must not either.
         let mixed = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000},{"service":"futureService","trackID":"x","title":"A","artist":"B","addedBy":"c","addedAt":1700000000}]"#
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970

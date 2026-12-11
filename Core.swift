@@ -370,6 +370,15 @@ enum Lookup {
         }
     }
 
+    /// Finds the Apple Music song for a title and artist, as reported by the Music app.
+    static func appleLink(title: String, artist: String, seconds: Int?) async -> SongLink? {
+        let probe = Song(service: .appleMusic, trackID: "0", country: nil, title: title, artist: artist, seconds: seconds,
+                         artwork: nil, addedBy: "", addedAt: Date())
+        let found = await appleCandidates("\(artist) \(title)")
+        guard let hit = bestMatch(for: probe, in: found.map(\.0)) else { return nil }
+        return SongLink(service: .appleMusic, id: hit.id, country: homeCountry)
+    }
+
     /// How to open this song in the chosen player, falling back to a search when it can't be matched.
     static func playback(for song: Song, in player: Service) async -> Playback {
         func urls(_ strings: String...) -> [URL] { strings.compactMap { URL(string: $0) } }

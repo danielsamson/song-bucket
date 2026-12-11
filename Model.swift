@@ -306,6 +306,27 @@ final class Bucket: ObservableObject {
         }
     }
 
+    /// Adds whatever Spotify or Apple Music is playing right now.
+    func addNowPlaying() {
+        status = "Checking what's playing…"
+        Task {
+            switch NowPlaying.current() {
+            case .nothing:
+                status = "Nothing is playing in Spotify or Apple Music."
+            case .notAllowed(let app):
+                status = "Allow Song Bucket to control \(app) under Privacy & Security → Automation."
+            case .found(.spotify(let link)):
+                add(link)
+            case .found(.appleMusic(let title, let artist, let seconds)):
+                guard let link = await Lookup.appleLink(title: title, artist: artist, seconds: seconds) else {
+                    status = "Couldn't find \(title) on Apple Music to share."
+                    return
+                }
+                add("https://music.apple.com/\(link.country ?? Lookup.homeCountry)/song/x/\(link.id)")
+            }
+        }
+    }
+
     func paste() { add(NSPasteboard.general.string(forType: .string) ?? "") }
 
     func remove(_ song: Song) {
