@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 - 2026-12-11
+
+- Searching from a YouTube Music song now includes the artist
+
 ## 0.3.1 - 2026-12-11
 
 - Service badges use the real logos, and YouTube covers fill the tile
