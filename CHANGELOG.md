@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - 2026-12-11
+
+- Add songs and mixes from YouTube, Deezer, Tidal, SoundCloud, Mixcloud and NTS
+- Download is now a disk image: drag Song Bucket into Applications
+
 ## 0.2.1 - 2026-12-11
 
 - A dot on the menu bar icon shows when an update is waiting
