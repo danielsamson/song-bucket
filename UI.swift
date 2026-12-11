@@ -42,6 +42,17 @@ struct Artwork: View {
     }
 }
 
+/// Where a song comes from, and whether it is a mix.
+struct SourceChip: View {
+    let song: Song
+    var body: some View {
+        Text(song.isMix ? "Mix · \(song.service.label)" : song.service.label)
+            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 7).padding(.vertical, 4)
+            .background(.ultraThinMaterial, in: Capsule())
+    }
+}
+
 /// A ring that drains as the song's seven days run out.
 struct TimeRing: View {
     let song: Song
@@ -129,6 +140,7 @@ struct Tile: View {
                 }
                 .overlay(alignment: .bottom) { caption }
                 .overlay(alignment: .topTrailing) { TimeRing(song: song, now: bucket.now).padding(8) }
+                .overlay(alignment: .topLeading) { SourceChip(song: song).padding(8) }
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(LinearGradient(colors: [.white.opacity(revealed ? 0.8 : 0.45), .white.opacity(0.08)],
@@ -468,9 +480,9 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Play songs in").font(.system(size: 11, weight: .semibold)).opacity(0.65)
                 Picker("Play songs in", selection: $player) {
-                    ForEach(Service.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(Service.players, id: \.self) { Text($0.playerLabel).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden()
+                .pickerStyle(.menu).labelsHidden()
             }
             if bucket.canShare { sharing }
             Spacer(minLength: 0)

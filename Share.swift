@@ -50,7 +50,7 @@ struct Remote {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         // Other people wrote this data, so drop anything that isn't a well-formed song.
-        return try decoder.decode([Song].self, from: try await call("list_songs", ["p_code": code])).filter(\.isSafe)
+        return try decoder.songs(from: try await call("list_songs_v2", ["p_code": code]))
     }
 
     func add(_ song: Song, to code: String) async throws {

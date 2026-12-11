@@ -3,8 +3,8 @@
 # Song Bucket
 
 A little Mac menu bar app for sharing songs with friends. Drag a track in from
-Spotify, or paste a Spotify or Apple Music link, and everyone in the bucket sees
-it. After seven days it floats away. Not a playlist.
+Spotify, or paste a link from Spotify, Apple Music, YouTube, Deezer, Tidal,
+SoundCloud, Mixcloud or NTS, and everyone in the bucket sees it. After seven days it floats away. Not a playlist.
 
 ## Install
 
@@ -22,7 +22,9 @@ these releases: when there is a new one, click **Update** in the panel.
 - Start a bucket from the gear and send friends the invite, or join with theirs.
 - Drag a song from Spotify onto the panel or the menu bar icon, or copy a song
   link and press Cmd+V.
-- Click a cover to play it in Spotify or Apple Music.
+- Click a cover to play it in Spotify, Apple Music, YouTube Music, Deezer or Tidal,
+  whichever you pick. Songs are matched across services, or searched for when there
+  is no exact match. SoundCloud, Mixcloud and NTS mixes open on their own pages.
 - Be in as many buckets as you like.
 
 Anyone with a bucket's invite code can see, add and remove its songs. Only links,
@@ -34,7 +36,7 @@ Needs the Xcode Command Line Tools.
 
 ```sh
 sh build.sh && open "Song Bucket.app"
-sh test.sh      # some tests call the live Apple and Spotify pages
+sh test.sh      # some tests call the live music services
 ```
 
 Without a `sharing.json` the app keeps songs on your own Mac. To share:
@@ -69,4 +71,4 @@ the public key in `Update.swift`. If you fork, make your own key with
 
 ## License
 
-[MIT](LICENSE). Not affiliated with Spotify, Apple or Supabase.
+[MIT](LICENSE). Not affiliated with Spotify, Apple, Google, Deezer, Tidal, SoundCloud, Mixcloud, NTS or Supabase.

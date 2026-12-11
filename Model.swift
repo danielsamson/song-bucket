@@ -26,7 +26,7 @@ final class Bucket: ObservableObject {
     @Published var name = UserDefaults.standard.string(forKey: "name") ?? NSFullUserName() {
         didSet { UserDefaults.standard.set(name, forKey: "name") }
     }
-    @Published var player = Service(rawValue: UserDefaults.standard.string(forKey: "player") ?? "") ?? .spotify {
+    @Published var player = Service(rawValue: UserDefaults.standard.string(forKey: "player") ?? "").flatMap { $0.isPlayer ? $0 : nil } ?? .spotify {
         didSet { UserDefaults.standard.set(player.rawValue, forKey: "player") }
     }
     /// Counts songs you have added, to trigger the celebration.
@@ -128,8 +128,8 @@ final class Bucket: ObservableObject {
 
     private func load(_ key: String) {
         guard let data = try? Data(contentsOf: file(key)) else { return }
-        if let saved = try? JSONDecoder().decode([Song].self, from: data) {
-            contents[key] = saved.filter { $0.isSafe && !$0.isExpired() }
+        if let saved = try? JSONDecoder().songs(from: data) {
+            contents[key] = saved.filter { !$0.isExpired() }
         } else {
             // Keep an unreadable file for inspection instead of overwriting it.
             try? FileManager.default.moveItem(at: file(key), to: file(key).appendingPathExtension("broken"))
@@ -254,7 +254,7 @@ final class Bucket: ObservableObject {
     /// Adds to the given bucket, or the one being looked at.
     func add(_ text: String, to code: String? = nil) {
         guard let link = SongLink.parse(text) else {
-            status = "That isn't a single-song link from Spotify or Apple Music."
+            status = "That isn't a song link I know. Try Spotify, Apple Music, YouTube, Deezer, Tidal, SoundCloud, Mixcloud or NTS."
             return
         }
         let target = code ?? current
@@ -298,19 +298,24 @@ final class Bucket: ObservableObject {
         let player = player
         status = "Opening \(song.title)…"
         Task {
-            let target = await Lookup.playURL(for: song, in: player)
-            if player == .spotify, !target.isSearch, startSpotify(song.trackID) {
+            let how = await Lookup.playback(for: song, in: player)
+            if player == .spotify, song.service == .spotify, !how.isSearch, startSpotify(song.trackID) {
                 status = "Playing in Spotify"
                 return
             }
-            if !NSWorkspace.shared.open(target.url) {
-                status = "Couldn't open \(player.label)."
-            } else if target.isSearch {
-                status = "No direct link, so searching \(player.label)."
+            // An app link comes first; if that app isn't installed the web page is next.
+            guard how.urls.contains(where: { NSWorkspace.shared.open($0) }) else {
+                status = "Couldn't open that."
+                return
+            }
+            if !song.service.isPlayer {
+                status = "Opened on \(song.service.label) in your browser"
+            } else if how.isSearch {
+                status = "No direct match, so searching \(player.playerLabel)."
             } else if player == .spotify {
                 status = "Opened in Spotify. To autoplay, allow Song Bucket under Privacy & Security → Automation."
             } else {
-                status = "Opened in \(player.label)"
+                status = "Opened in \(player.playerLabel)"
             }
         }
     }

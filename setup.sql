@@ -17,8 +17,8 @@ where not used and exists (select 1 from public.songs s where s.code = b.code);
 
 create table if not exists public.songs (
   code     text not null references public.buckets on delete cascade,
-  service  text not null check (service in ('spotify', 'appleMusic')),
-  track_id text not null check (track_id ~ '^[A-Za-z0-9]{1,40}$'),
+  service  text not null,
+  track_id text not null,
   country  text check (country ~ '^[a-z]{2}$'),
   title    text not null check (char_length(title) between 1 and 300),
   artist   text not null check (char_length(artist) <= 300),
@@ -28,6 +28,20 @@ create table if not exists public.songs (
   added_at timestamptz not null default now(),
   primary key (code, service, track_id)
 );
+
+-- Rules for what a song may be. Redone on every run so new services can be added.
+alter table public.songs drop constraint if exists songs_service_check;
+alter table public.songs drop constraint if exists songs_track_id_check;
+alter table public.songs drop constraint if exists songs_service_ok;
+alter table public.songs drop constraint if exists songs_track_id_ok;
+alter table public.songs add constraint songs_service_ok check (service in
+  ('spotify', 'appleMusic', 'youtube', 'deezer', 'tidal', 'soundcloud', 'mixcloud', 'nts'));
+alter table public.songs add constraint songs_track_id_ok check (
+  case when service in ('soundcloud', 'mixcloud', 'nts')
+       then track_id ~ '^[A-Za-z0-9_.%-]{1,150}/[A-Za-z0-9_.%-]{1,150}$'
+       when service = 'youtube' then track_id ~ '^[A-Za-z0-9_-]{11}$'
+       when service in ('appleMusic', 'deezer', 'tidal') then track_id ~ '^[0-9]{1,20}$'
+       else track_id ~ '^[A-Za-z0-9]{1,40}$' end);
 
 alter table public.buckets enable row level security;
 alter table public.songs enable row level security;
@@ -99,6 +113,25 @@ begin
       'addedAt', extract(epoch from added_at)) order by added_at desc)
     from public.songs
     where code = p_code and added_at > now() - interval '7 days'
+      and service in ('spotify', 'appleMusic')
+  ), '[]'::jsonb);
+end $$;
+
+-- Older copies of the app only understand Spotify and Apple Music, so they keep using
+-- list_songs. This version asks for everything.
+create or replace function public.list_songs_v2(p_code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.buckets where code = p_code) then
+    raise exception 'No bucket has that invite code.';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'service', service, 'trackID', track_id, 'country', country, 'title', title,
+      'artist', artist, 'seconds', seconds, 'artwork', artwork, 'addedBy', added_by,
+      'addedAt', extract(epoch from added_at)) order by added_at desc)
+    from public.songs
+    where code = p_code and added_at > now() - interval '7 days'
   ), '[]'::jsonb);
 end $$;
 
@@ -116,7 +149,7 @@ begin
   if (select count(*) from public.songs where code = p_code) >= 200 then
     raise exception 'This bucket is full.';
   end if;
-  if p_artwork is not null and p_artwork !~ '^https://([a-z0-9-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com)/' then
+  if p_artwork is not null and p_artwork !~ '^https://([a-z0-9-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|ytimg\.com|dzcdn\.net|tidal\.com|sndcdn\.com|mixcloud\.com|ntslive\.co\.uk)/' then
     p_artwork := null;
   end if;
   update public.buckets set used = true where code = p_code and not used;
@@ -131,9 +164,9 @@ language sql security definer set search_path = '' as $$
   delete from public.songs where code = p_code and service = p_service and track_id = p_track_id;
 $$;
 
-revoke all on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text),
+revoke all on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
   public.remove_song(text, text, text) from public;
-grant execute on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text),
+grant execute on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
   public.remove_song(text, text, text) to anon;
