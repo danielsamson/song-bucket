@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 - 2026-12-11
+
+- Add the song that's playing in Spotify or Apple Music with one click
+
 ## 0.4.0 - 2026-12-11
 
 - Add a short optional note to a song, shown when you hover it
