@@ -7,6 +7,11 @@ struct Room: Codable, Identifiable, Equatable {
     var id: String { code }
 }
 
+struct NoteTarget: Equatable {
+    let song: Song
+    let code: String?
+}
+
 @MainActor
 final class Bucket: ObservableObject {
     /// The shared buckets this Mac belongs to. With none, songs stay on this Mac.
@@ -17,6 +22,8 @@ final class Bucket: ObservableObject {
     /// For each bucket, when the newest song you've looked at was added.
     @Published private var seen = UserDefaults.standard.dictionary(forKey: "seen") as? [String: Double] ?? [:]
     @Published var status = ""
+    /// The song just added, while the note field is offered.
+    @Published var noting: NoteTarget?
     @Published var pinned = false
     var openSettings: () -> Void = {}
     @Published var dropTargeted = false
@@ -272,7 +279,27 @@ final class Bucket: ObservableObject {
                 // Adding again restarts the 7 days.
                 store([song] + (contents[key] ?? []).filter { $0.id != song.id }, in: key)
                 added += 1
+                if panelVisible { noting = NoteTarget(song: song, code: target) }
                 status = place.map { "Added \(song.title) to \($0)" } ?? "Added \(song.title)"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    /// Attaches a short note to the song that was just added.
+    func attachNote(_ raw: String) {
+        guard let target = noting else { return }
+        noting = nil
+        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Song.noteLimit))
+        guard !text.isEmpty else { return }
+        var song = target.song
+        song.note = text
+        Task {
+            do {
+                if let remote, let code = target.code { try await remote.add(song, to: code) }
+                let key = target.code ?? Self.local
+                store((contents[key] ?? []).map { $0.id == song.id ? song : $0 }, in: key)
             } catch {
                 status = error.localizedDescription
             }

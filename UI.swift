@@ -44,6 +44,56 @@ struct Artwork: View {
     }
 }
 
+/// A short note on a cover, like a speech bubble.
+struct NoteBubble: View {
+    let text: String
+    let large: Bool
+    var body: some View {
+        Text(text)
+            .font(.system(size: large ? 12 : 10.5, weight: .medium, design: .rounded))
+            .lineLimit(large ? 2 : 3)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 0.8))
+            .frame(maxWidth: large ? 260 : 150, alignment: .leading)
+    }
+}
+
+/// Offered right after adding a song: say why, or ignore it.
+struct NoteBar: View {
+    @ObservedObject var bucket: Bucket
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "text.bubble").font(.system(size: 12)).opacity(0.7)
+            TextField("Say why you shared it (optional)", text: $text)
+                .textFieldStyle(.plain).font(.system(size: 12.5, design: .rounded))
+                .focused($focused)
+                .onSubmit { bucket.attachNote(text) }
+                .onChange(of: text) { _, new in if new.count > Song.noteLimit { text = String(new.prefix(Song.noteLimit)) } }
+            if text.count > 60 { Text("\(Song.noteLimit - text.count)").font(.system(size: 10)).opacity(0.6) }
+            Button { text.isEmpty ? (bucket.noting = nil) : bucket.attachNote(text) } label: {
+                Image(systemName: text.isEmpty ? "xmark" : "arrow.up.circle.fill").font(.system(size: text.isEmpty ? 10 : 16, weight: .semibold))
+            }
+            .buttonStyle(.plain).opacity(text.isEmpty ? 0.6 : 1)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.8))
+        .onAppear { focused = true }
+        .onExitCommand { bucket.noting = nil }
+        // Quietly goes away if ignored.
+        .task(id: bucket.noting) {
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            if !Task.isCancelled, text.isEmpty { bucket.noting = nil }
+        }
+    }
+}
+
 /// Where a song comes from: a small round badge with a simple mark in the service's colour.
 /// Mixes get the same badge; hover shows the full name.
 struct SourceChip: View {
@@ -171,7 +221,28 @@ struct Tile: View {
                 }
                 .overlay(alignment: .bottom) { caption }
                 .overlay(alignment: .topTrailing) { TimeRing(song: song, now: bucket.now).padding(8) }
-                .overlay(alignment: .topLeading) { SourceChip(song: song).padding(8) }
+                .overlay(alignment: .topLeading) {
+                    HStack(spacing: 5) {
+                        SourceChip(song: song)
+                        // A quiet hint that there's a note to see on hover.
+                        if song.note != nil {
+                            Image(systemName: "text.bubble.fill").font(.system(size: 9))
+                                .frame(width: 20, height: 20)
+                                .background(.black.opacity(0.35), in: Circle())
+                                .opacity(revealed ? 0 : 0.85)
+                        }
+                    }.padding(8)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if let note = song.note {
+                        NoteBubble(text: note, large: large)
+                            .padding(.leading, 8).padding(.bottom, captionHeight + 8)
+                            .opacity(revealed ? 1 : 0)
+                            .scaleEffect(revealed ? 1 : 0.85, anchor: .bottomLeading)
+                            .offset(y: revealed ? 0 : 6)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(LinearGradient(colors: [.white.opacity(revealed ? 0.8 : 0.45), .white.opacity(0.08)],
@@ -183,7 +254,7 @@ struct Tile: View {
         .onHover { hovering = $0 }
         .animation(Motion.move, value: revealed)
         .animation(Motion.quick, value: launching)
-        .help("\(song.title), added by \(song.addedBy)")
+        .help(song.note.map { "\(song.title), added by \(song.addedBy): \"\($0)\"" } ?? "\(song.title), added by \(song.addedBy)")
         .accessibilityLabel("Play \(song.title) by \(song.artist)")
         .contextMenu { Button("Remove") { bucket.remove(song) } }
     }
@@ -291,6 +362,7 @@ struct ContentView: View {
             if let update = bucket.update { updateBanner(update.version) }
             if bucket.rooms.count > 1 { switcher }
             if bucket.songs.isEmpty { empty } else { songs }
+            if bucket.noting != nil { NoteBar(bucket: bucket).transition(.move(edge: .bottom).combined(with: .opacity)) }
             if !bucket.status.isEmpty {
                 Toast(message: bucket.status)
                     .id(bucket.status)
@@ -298,6 +370,7 @@ struct ContentView: View {
             }
         }
         .animation(Motion.quick, value: bucket.status)
+        .animation(Motion.quick, value: bucket.noting)
         // Messages tidy themselves away.
         .task(id: bucket.status) {
             let message = bucket.status

@@ -8,6 +8,8 @@ final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // While typing a note, Cmd+V pastes text into the field rather than adding a song.
+        if firstResponder is NSText { return super.performKeyEquivalent(with: event) }
         guard event.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: event) }
         switch event.charactersIgnoringModifiers {
         case "v": onPaste?()

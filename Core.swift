@@ -125,11 +125,16 @@ struct Song: Codable, Identifiable, Equatable {
     var artwork: String?
     var addedBy: String
     var addedAt: Date
+    /// Why it was shared, a few words.
+    var note: String? = nil
+
+    static let noteLimit = 80
 
     /// These fields end up in URLs and an AppleScript, so check their shape.
     var isSafe: Bool {
         let validCountry = country.map { $0.count == 2 && $0.allSatisfy { $0.isASCII && $0.isLowercase } } ?? true
-        return SongLink.isValid(trackID, for: service) && validCountry && (artwork.map(Song.isCoverURL) ?? true)
+        let validNote = note.map { $0.count <= Song.noteLimit } ?? true
+        return SongLink.isValid(trackID, for: service) && validCountry && validNote && (artwork.map(Song.isCoverURL) ?? true)
     }
 
     /// Covers load only from the services' own image servers.

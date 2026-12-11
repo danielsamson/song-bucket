@@ -43,6 +43,8 @@ alter table public.songs add constraint songs_track_id_ok check (
        when service in ('appleMusic', 'deezer', 'tidal') then track_id ~ '^[0-9]{1,20}$'
        else track_id ~ '^[A-Za-z0-9]{1,40}$' end);
 
+alter table public.songs add column if not exists note text check (char_length(note) <= 80);
+
 alter table public.buckets enable row level security;
 alter table public.songs enable row level security;
 revoke all on public.buckets, public.songs from anon, authenticated;
@@ -129,10 +131,35 @@ begin
     select jsonb_agg(jsonb_build_object(
       'service', service, 'trackID', track_id, 'country', country, 'title', title,
       'artist', artist, 'seconds', seconds, 'artwork', artwork, 'addedBy', added_by,
-      'addedAt', extract(epoch from added_at)) order by added_at desc)
+      'note', note, 'addedAt', extract(epoch from added_at)) order by added_at desc)
     from public.songs
     where code = p_code and added_at > now() - interval '7 days'
   ), '[]'::jsonb);
+end $$;
+
+-- Same as add_song, plus an optional short note. Older apps keep using add_song.
+create or replace function public.add_song_v2(
+  p_code text, p_service text, p_track_id text, p_title text, p_artist text, p_added_by text,
+  p_country text default null, p_seconds int default null, p_artwork text default null, p_note text default null
+) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.buckets where code = p_code) then
+    raise exception 'No bucket has that invite code.';
+  end if;
+  delete from public.songs where added_at <= now() - interval '7 days';
+  if (select count(*) from public.songs where code = p_code) >= 200 then
+    raise exception 'This bucket is full.';
+  end if;
+  if p_artwork is not null and p_artwork !~ '^https://([a-z0-9-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|ytimg\.com|dzcdn\.net|tidal\.com|sndcdn\.com|mixcloud\.com|ntslive\.co\.uk)/' then
+    p_artwork := null;
+  end if;
+  p_note := nullif(btrim(left(p_note, 80)), '');
+  update public.buckets set used = true where code = p_code and not used;
+  insert into public.songs (code, service, track_id, country, title, artist, seconds, artwork, added_by, note)
+  values (p_code, p_service, p_track_id, p_country, p_title, p_artist, p_seconds, p_artwork, p_added_by, p_note)
+  on conflict (code, service, track_id) do update
+    set added_at = now(), added_by = excluded.added_by, note = excluded.note;
 end $$;
 
 create or replace function public.add_song(
@@ -166,7 +193,9 @@ $$;
 
 revoke all on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
+  public.add_song_v2(text, text, text, text, text, text, text, int, text, text),
   public.remove_song(text, text, text) from public;
 grant execute on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
+  public.add_song_v2(text, text, text, text, text, text, text, int, text, text),
   public.remove_song(text, text, text) to anon;

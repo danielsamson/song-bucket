@@ -60,7 +60,8 @@ struct Remote {
         if let v = song.country { args["p_country"] = v }
         if let v = song.seconds { args["p_seconds"] = v }
         if let v = song.artwork { args["p_artwork"] = v }
-        _ = try await call("add_song", args)
+        if let v = song.note { args["p_note"] = String(v.prefix(Song.noteLimit)) }
+        _ = try await call("add_song_v2", args)
     }
 
     func remove(_ song: Song, from code: String) async throws {

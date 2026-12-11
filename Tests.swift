@@ -85,6 +85,16 @@ enum Tests {
         check(Lookup.searchTerm(for: yt("Fasso", "Eboni Band")) == "Eboni Band Fasso", "youtube music track keeps its artist")
         check(Lookup.searchTerm(for: yt("Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)", "Rick Astley")) == "Rick Astley - Never Gonna Give You Up", "youtube video title not doubled")
 
+        var noted = yt("Fasso", "Eboni Band")
+        check(noted.isSafe, "no note is fine")
+        noted.note = "for the drive on Friday"
+        check(noted.isSafe, "short note is fine")
+        noted.note = String(repeating: "x", count: Song.noteLimit + 1)
+        check(!noted.isSafe, "over-long note rejected")
+        let withNote = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000,"note":"play loud"}]"#
+        let dec2 = JSONDecoder(); dec2.dateDecodingStrategy = .secondsSince1970
+        check((try? dec2.songs(from: Data(withNote.utf8)).first?.note) == "play loud", "note comes through from the bucket")
+
         // An older bucket entry must not break loading, and a newer service must not either.
         let mixed = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000},{"service":"futureService","trackID":"x","title":"A","artist":"B","addedBy":"c","addedAt":1700000000}]"#
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970
