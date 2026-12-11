@@ -1,0 +1,14 @@
+# Checks that the app compiles. Releases are made on the maintainer's Mac, so no secrets live here.
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh build.sh

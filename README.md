@@ -49,11 +49,23 @@ those in `setup.sql` if you need more.
 
 ### Releasing
 
-Change `VERSION`, commit, then run `sh release.sh`. Releases are signed with a
-key kept outside the repository (`~/.config/songbucket/update-key`), and the app
-only installs updates that match the public key in `Update.swift`. If you fork,
-make your own key with `swift sign.swift keygen <file>`, and change `publicKey`
-and `repo` in `Update.swift`.
+Commit your changes, then:
+
+```sh
+sh release.sh              # fixes        0.2.0 -> 0.2.1
+sh release.sh minor        # new features 0.2.0 -> 0.3.0
+sh release.sh --dry-run    # preview, publishes nothing
+```
+
+That tests, builds and signs the app, updates `VERSION` and
+[CHANGELOG.md](CHANGELOG.md), tags the commit and publishes the GitHub release.
+The notes are your commit subjects since the last tag, so write them for users.
+
+Releases are signed with a key kept outside the repository
+(`~/.config/songbucket/update-key`), and the app only installs updates that match
+the public key in `Update.swift`. If you fork, make your own key with
+`swift sign.swift keygen <file>`, and change `publicKey` and `repo` in
+`Update.swift`.
 
 ## License
 
