@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - 2026-12-11
+
+- Reactions, notifications, launch at login, played songs fade, and a faster update signal
+
 ## 0.5.0 - 2026-12-11
 
 - Add the song that's playing in Spotify or Apple Music with one click
