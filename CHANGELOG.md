@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-11
+
+- Service badges use the real logos, and YouTube covers fill the tile
+
 ## 0.3.0 - 2026-12-11
 
 - Add songs and mixes from YouTube, Deezer, Tidal, SoundCloud, Mixcloud and NTS
