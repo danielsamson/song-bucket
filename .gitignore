@@ -1,0 +1,8 @@
+# Your own database address and key
+sharing.json
+# Build output
+*.app/
+dist/
+# Supabase command line state
+supabase/
+.DS_Store
