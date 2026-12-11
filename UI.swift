@@ -205,6 +205,7 @@ struct Tile: View {
     @ObservedObject var bucket: Bucket
     @State private var hovering = false
     @State private var launching = false
+    @State private var picking = false
 
     private var captionHeight: CGFloat { large ? 58 : 44 }
     private var revealed: Bool { hovering || launching }
@@ -251,12 +252,17 @@ struct Tile: View {
                 .shadow(color: .black.opacity(0.3), radius: revealed ? 16 : 8, y: revealed ? 9 : 5)
         }
         .buttonStyle(Press())
-        .onHover { hovering = $0 }
+        .opacity(bucket.isPlayed(song) && !revealed ? 0.7 : 1)
+        .onHover { hovering = $0; if !$0 { picking = false } }
         .animation(Motion.move, value: revealed)
         .animation(Motion.quick, value: launching)
         .help(song.note.map { "\(song.title), added by \(song.addedBy): \"\($0)\"" } ?? "\(song.title), added by \(song.addedBy)")
         .accessibilityLabel("Play \(song.title) by \(song.artist)")
-        .contextMenu { Button("Remove") { bucket.remove(song) } }
+        .contextMenu {
+            Menu("React") { ForEach(Song.reactionEmoji, id: \.self) { e in Button(e) { bucket.react(to: song, with: e) } } }
+            Divider()
+            Button("Remove") { bucket.remove(song) }
+        }
     }
 
     private func play() {
@@ -269,14 +275,81 @@ struct Tile: View {
     }
 
     private var caption: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(song.title).font(.system(size: large ? 17 : 12, weight: .semibold)).lineLimit(1)
-            Text(large ? "\(song.artist) · from \(song.addedBy)" : song.artist)
-                .font(.system(size: large ? 12 : 10.5)).opacity(0.75).lineLimit(1)
+        HStack(spacing: 6) {
+            if picking {
+                ReactionPicker(song: song, bucket: bucket, large: large) { picking = false }
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(song.title).font(.system(size: large ? 17 : 12, weight: .semibold)).lineLimit(1)
+                    Text(large ? "\(song.artist) · from \(song.addedBy)" : song.artist)
+                        .font(.system(size: large ? 12 : 10.5)).opacity(0.75).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                ReactionChips(song: song, bucket: bucket, large: large, showAdd: revealed) { picking = true }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, large ? 14 : 10).padding(.vertical, large ? 11 : 8)
         .background(.ultraThinMaterial)
+        .animation(Motion.quick, value: picking)
+    }
+}
+
+/// The reactions on a song, and a way to add yours. Tap a reaction to add or take back your own.
+struct ReactionChips: View {
+    let song: Song
+    @ObservedObject var bucket: Bucket
+    let large: Bool
+    let showAdd: Bool
+    let add: () -> Void
+
+    var body: some View {
+        let groups = song.reactionSummary(for: bucket.deviceID)
+        HStack(spacing: 4) {
+            ForEach(groups.prefix(large ? 4 : 1), id: \.emoji) { g in
+                Text(g.count > 1 ? "\(g.emoji) \(g.count)" : g.emoji)
+                    .lineLimit(1).fixedSize()
+                    .font(.system(size: large ? 12 : 11, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(.white.opacity(g.mine ? 0.3 : 0.1), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(g.mine ? 0.6 : 0.15), lineWidth: 0.8))
+                    .contentShape(Capsule())
+                    .onTapGesture { bucket.react(to: song, with: g.emoji) }
+                    .help(song.reactions?.filter { $0.emoji == g.emoji }.map(\.name).joined(separator: ", ") ?? "")
+            }
+            if showAdd {
+                Image(systemName: "face.smiling").font(.system(size: large ? 14 : 12))
+                    .frame(width: 24, height: 22)
+                    .background(.white.opacity(0.12), in: Capsule())
+                    .contentShape(Capsule())
+                    .onTapGesture(perform: add)
+                    .help("React")
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(Motion.quick, value: showAdd)
+    }
+}
+
+struct ReactionPicker: View {
+    let song: Song
+    @ObservedObject var bucket: Bucket
+    let large: Bool
+    let done: () -> Void
+
+    var body: some View {
+        HStack(spacing: large ? 10 : 3) {
+            ForEach(Song.reactionEmoji, id: \.self) { e in
+                Text(e).font(.system(size: large ? 22 : 16))
+                    .contentShape(Rectangle())
+                    .onTapGesture { bucket.react(to: song, with: e); done() }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).opacity(0.6)
+                .frame(width: large ? 20 : 16, height: 20).contentShape(Rectangle())
+                .onTapGesture(perform: done)
+        }
+        .transition(.opacity)
     }
 }
 
@@ -483,9 +556,10 @@ struct ContentView: View {
                 Text(bucket.room?.name ?? "Bucket")
                     .font(.system(size: 22, weight: .bold, design: .rounded)).lineLimit(1)
                     .contentTransition(.opacity)
-                Text((bucket.songs.count == 1 ? "1 song floating" : "\(bucket.songs.count) songs floating")
-                     + (bucket.isShared ? (bucket.offline ? " · offline" : " · shared") : ""))
-                    .font(.system(size: 11)).opacity(0.65)
+                Text((bucket.unplayedCount > 0 ? "\(bucket.songs.count) floating · \(bucket.unplayedCount) unplayed"
+                      : bucket.songs.count == 1 ? "1 song floating" : "\(bucket.songs.count) songs floating")
+                     + (bucket.isShared ? (bucket.offline ? " · offline" : (bucket.unplayedCount > 0 ? "" : " · shared")) : ""))
+                    .font(.system(size: 11)).opacity(0.65).lineLimit(1)
             }
             Spacer()
             Button { bucket.addNowPlaying() } label: { RoundIcon(name: "waveform") }
@@ -542,7 +616,7 @@ struct ContentView: View {
     }
 }
 
-func settingsSize(sharing: Bool) -> NSSize { NSSize(width: 340, height: sharing ? 650 : 330) }
+func settingsSize(sharing: Bool) -> NSSize { NSSize(width: 340, height: sharing ? 725 : 370) }
 
 struct SettingsView: View {
     @ObservedObject var bucket: Bucket
@@ -590,6 +664,22 @@ struct SettingsView: View {
                     ForEach(Service.players, id: \.self) { Text($0.playerLabel).tag($0) }
                 }
                 .pickerStyle(.menu).labelsHidden()
+            }
+            if LoginItem.available {
+                HStack {
+                    Text("Open Song Bucket when I log in").font(.system(size: 12))
+                    Spacer()
+                    Toggle("Open at login", isOn: Binding(get: { bucket.opensAtLogin }, set: { bucket.setLogin($0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                .onAppear { bucket.syncLogin() }
+            }
+            if bucket.canShare {
+                HStack {
+                    Text("Tell me when friends add songs").font(.system(size: 12))
+                    Spacer()
+                    Toggle("Notifications", isOn: $bucket.notify).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
             }
             if bucket.canShare { sharing }
             Spacer(minLength: 0)

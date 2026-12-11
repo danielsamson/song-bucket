@@ -6,6 +6,10 @@ func check(_ ok: Bool, _ name: String) {
     if !ok { failures += 1 }
 }
 
+func rx0() -> Song {
+    Song(service: .youtube, trackID: "dQw4w9WgXcQ", country: nil, title: "Fasso", artist: "Eboni Band", seconds: nil, artwork: nil, addedBy: "t", addedAt: Date())
+}
+
 @main
 enum Tests {
     static func main() async throws {
@@ -106,6 +110,43 @@ enum Tests {
         let link = await Lookup.appleLink(title: "Never Gonna Leave You", artist: "Evans Pyramid", seconds: 405)
         check(link?.id == "880856564", "music track matched on Apple Music (live)")
         check(await Lookup.appleLink(title: "zzqx not a real song", artist: "nobody qq", seconds: 100) == nil, "unmatched track gives nothing")
+
+        check(Update.isNudge("99.0.0", current: "0.5.0") && !Update.isNudge("0.5.0", current: "0.5.0") && !Update.isNudge(nil, current: "0.5.0"), "newer version nudges")
+        check(!Update.isNudge("0.4.9", current: "0.5.0") && Update.isNudge("0.10.0", current: "0.9.0"), "version order is numeric")
+        check(!Update.isNudge("1.0; rm -rf", current: "0.5.0") && !Update.isNudge("<script>", current: "0.5.0"), "odd versions from the database are ignored")
+        var f1 = yt("Fasso", "Eboni Band"); f1.addedBy = "Sam"; f1.note = "for the drive"
+        var f2 = yt("Other", "Someone"); f2.addedBy = "Sam"
+        var f3 = yt("Third", "Else"); f3.addedBy = "Ana"
+        check(Notifier.summary(of: [f1], in: "Dan & Joe").body == "Sam added Fasso · Eboni Band\n“for the drive”", "one song notification")
+        check(Notifier.summary(of: [f1, f2], in: "Dan & Joe").body == "Sam added 2 songs", "several songs from one friend")
+        check(Notifier.summary(of: [f1, f3], in: "Dan & Joe").body == "2 friends added 2 songs", "songs from several friends")
+        check(Notifier.summary(of: [f1], in: "Dan & Joe").title == "Dan & Joe", "notification names the bucket")
+
+        let heart = "\u{2764}\u{FE0F}", fire = "\u{1F525}"
+        var rx = yt("Fasso", "Eboni Band")
+        rx.reactions = [Reaction(emoji: heart, name: "Ana", device: "device-aaaa-1111"), Reaction(emoji: heart, name: "Sam", device: "device-bbbb-2222"),
+                        Reaction(emoji: fire, name: "Joe", device: "device-cccc-3333")]
+        let groups = rx.reactionSummary(for: "device-aaaa-1111")
+        check(groups.count == 2 && groups[0].emoji == heart && groups[0].count == 2 && groups[0].mine && !groups[1].mine, "reactions group by emoji")
+        check(rx.isSafe, "reactions are safe")
+        rx.reactions?.append(Reaction(emoji: "💣", name: "x", device: "device-dddd-4444"))
+        check(!rx.isSafe, "unknown emoji rejected")
+        rx.reactions = [Reaction(emoji: heart, name: "x", device: "no spaces allowed")]
+        check(!rx.isSafe, "odd device id rejected")
+        let withReactions = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000,"reactions":[{"emoji":"\#(heart)","name":"Ana","device":"device-aaaa-1111"}]}]"#
+        let dec3 = JSONDecoder(); dec3.dateDecodingStrategy = .secondsSince1970
+        check((try? dec3.songs(from: Data(withReactions.utf8)).first?.reactions?.count) == 1, "reactions come through from the bucket")
+        let one = Notifier.reactionSummary([(rx0(), Reaction(emoji: heart, name: "Ana", device: "device-aaaa-1111"))], in: "Dan & Joe")
+        check(one.body == "Ana \(heart) Fasso", "one reaction notification")
+
+        // Did Spotify really start the song?
+        let id = "6DLIA4CxJsCYISx81qob0H"
+        check(NowPlaying.spotifyStarted(id, before: nil, now: "playing\nspotify:track:\(id)"), "spotify started the song")
+        check(!NowPlaying.spotifyStarted(id, before: "playing\nspotify:track:other", now: "playing\nspotify:track:other"), "spotify refused: still on the old song")
+        check(!NowPlaying.spotifyStarted(id, before: nil, now: "paused\nspotify:track:\(id)"), "paused is not started")
+        check(!NowPlaying.spotifyStarted(id, before: nil, now: nil), "no answer is not started")
+        check(NowPlaying.spotifyStarted(id, before: "playing\nspotify:track:other", now: "playing\nspotify:track:swapped"), "another copy of the song counts")
+        check(NowPlaying.spotifyStarted(id, before: "playing\nspotify:track:other", now: "playing\nspotify:ad:123"), "an ad counts")
 
         // An older bucket entry must not break loading, and a newer service must not either.
         let mixed = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000},{"service":"futureService","trackID":"x","title":"A","artist":"B","addedBy":"c","addedAt":1700000000}]"#

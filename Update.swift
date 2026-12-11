@@ -22,6 +22,13 @@ enum Update {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
+    /// The database only says "something newer exists"; the update itself still comes from GitHub and is signature-checked.
+    /// A version from the database is ignored unless it looks like one.
+    static func isNudge(_ dbVersion: String?, current: String = currentVersion) -> Bool {
+        guard let v = dbVersion, v.range(of: #"^[0-9]{1,3}(\.[0-9]{1,3}){1,3}$"#, options: .regularExpression) != nil else { return false }
+        return isNewer(v, than: current)
+    }
+
     static func isNewer(_ a: String, than b: String) -> Bool {
         a.compare(b, options: .numeric) == .orderedDescending
     }

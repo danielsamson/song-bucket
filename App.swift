@@ -66,6 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDr
         Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [bucket] _ in
             Task { @MainActor in bucket.refresh() }
         }
+        Notifier.listen()
+        Notifier.onOpen = { [weak self] code in
+            guard let self else { return }
+            self.bucket.select(code)
+            if !self.panel.isVisible { self.show() }
+        }
         // Look for a new release at launch and a few times a day.
         let check = { [bucket] in _ = Task { @MainActor in await bucket.checkForUpdate() } }
         check()

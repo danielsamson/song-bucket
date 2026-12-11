@@ -114,6 +114,13 @@ struct SongLink: Equatable {
     }
 }
 
+/// Someone's reaction to a song. One per person per song.
+struct Reaction: Codable, Equatable {
+    let emoji: String
+    let name: String
+    let device: String
+}
+
 struct Song: Codable, Identifiable, Equatable {
     var id: String { "\(service.rawValue):\(trackID)" }
     let service: Service
@@ -127,6 +134,9 @@ struct Song: Codable, Identifiable, Equatable {
     var addedAt: Date
     /// Why it was shared, a few words.
     var note: String? = nil
+    var reactions: [Reaction]? = nil
+
+    static let reactionEmoji = ["❤️", "🔥", "🙌", "😂", "🎧"]
 
     static let noteLimit = 80
 
@@ -134,7 +144,11 @@ struct Song: Codable, Identifiable, Equatable {
     var isSafe: Bool {
         let validCountry = country.map { $0.count == 2 && $0.allSatisfy { $0.isASCII && $0.isLowercase } } ?? true
         let validNote = note.map { $0.count <= Song.noteLimit } ?? true
-        return SongLink.isValid(trackID, for: service) && validCountry && validNote && (artwork.map(Song.isCoverURL) ?? true)
+        let validReactions = (reactions ?? []).count <= 60 && (reactions ?? []).allSatisfy {
+            Song.reactionEmoji.contains($0.emoji) && (1...60).contains($0.name.count)
+                && $0.device.range(of: "^[A-Za-z0-9-]{8,64}$", options: .regularExpression) != nil
+        }
+        return SongLink.isValid(trackID, for: service) && validCountry && validNote && validReactions && (artwork.map(Song.isCoverURL) ?? true)
     }
 
     /// Covers load only from the services' own image servers.
@@ -162,6 +176,15 @@ struct Song: Codable, Identifiable, Equatable {
 
     /// "Mix" for anything on a mix service or longer than twenty minutes.
     var isMix: Bool { service.hostsMixes || (seconds ?? 0) >= 20 * 60 }
+
+    /// Reactions grouped by emoji, most popular first, with whether `device` made one of them.
+    func reactionSummary(for device: String) -> [(emoji: String, count: Int, mine: Bool)] {
+        let all = reactions ?? []
+        return Song.reactionEmoji.compactMap { e in
+            let hits = all.filter { $0.emoji == e }
+            return hits.isEmpty ? nil : (e, hits.count, hits.contains { $0.device == device })
+        }.sorted { $0.count > $1.count }
+    }
 
     func isExpired(at now: Date = Date()) -> Bool { now.timeIntervalSince(addedAt) >= lifetime }
 

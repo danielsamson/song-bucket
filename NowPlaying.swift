@@ -52,6 +52,24 @@ enum NowPlaying {
         return (result?.stringValue, false)
     }
 
+    /// What Spotify reports right now, or nil if it isn't open or won't say.
+    @MainActor static func spotifyReply() -> String? {
+        guard NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.spotify.client" }) else { return nil }
+        return ask(spotifyScript).reply
+    }
+
+    /// Did Spotify actually start the song? It can refuse without telling us, for a song that was removed,
+    /// isn't available in your country or is a local file. A new track playing counts, because Spotify
+    /// sometimes swaps in another copy of the same song, and so does an ad.
+    static func spotifyStarted(_ id: String, before: String?, now reply: String?) -> Bool {
+        guard let reply else { return false }
+        let lines = reply.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard lines.first == "playing", lines.count >= 2 else { return false }
+        if lines[1] == "spotify:track:\(id)" || lines[1].hasPrefix("spotify:ad:") { return true }
+        let was = before?.components(separatedBy: "\n").dropFirst().first?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return lines[1] != was
+    }
+
     /// Prefers whichever is playing; if both are paused, takes the first that has a track.
     /// AppleScript has to run on the main thread.
     @MainActor static func current() -> Outcome {

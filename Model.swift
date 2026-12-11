@@ -22,6 +22,25 @@ final class Bucket: ObservableObject {
     /// For each bucket, when the newest song you've looked at was added.
     @Published private var seen = UserDefaults.standard.dictionary(forKey: "seen") as? [String: Double] ?? [:]
     @Published var status = ""
+    /// Notifications for friends' songs. On unless turned off in Settings.
+    @Published var notify = UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(notify, forKey: "notify") }
+    }
+    /// Per bucket, the newest song already announced, so only later ones notify.
+    private var announced = UserDefaults.standard.dictionary(forKey: "announced") as? [String: Double] ?? [:]
+    private var lastNudge = Date.distantPast
+    /// Songs you've played, so the ones you haven't stand out. Only on this Mac.
+    @Published private var played = Set(UserDefaults.standard.stringArray(forKey: "played") ?? [])
+    /// Reactions already announced, so each notifies once.
+    private var announcedReactions = Set(UserDefaults.standard.stringArray(forKey: "announcedReactions") ?? [])
+    /// Names this Mac in reactions without needing an account.
+    let deviceID: String = {
+        if let id = UserDefaults.standard.string(forKey: "device") { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: "device")
+        return id
+    }()
+    @Published private(set) var opensAtLogin = LoginItem.isOn
     /// The song just added, while the note field is offered.
     @Published var noting: NoteTarget?
     @Published var pinned = false
@@ -151,6 +170,11 @@ final class Bucket: ObservableObject {
 
     func prune() {
         now = Date()
+        let alive = Set(contents.values.flatMap { $0 }.map(\.id))
+        if !alive.isEmpty, !played.isSubset(of: alive) {
+            played.formIntersection(alive)
+            UserDefaults.standard.set(Array(played), forKey: "played")
+        }
         for (key, songs) in contents {
             let live = songs.filter { !$0.isExpired(at: now) }
             if live.count != songs.count { store(live, in: key) }
@@ -161,7 +185,47 @@ final class Bucket: ObservableObject {
     func refresh() {
         prune()
         for room in rooms { refresh(room.code) }
+        nudgeForUpdate()
     }
+
+    /// The database knows about a new release the moment it is out, so there's no waiting for the next GitHub check.
+    private func nudgeForUpdate() {
+        guard let remote, update == nil, !updating, Date().timeIntervalSince(lastNudge) > 120 else { return }
+        Task {
+            guard Update.isNudge(try? await remote.latestVersion()), update == nil else { return }
+            lastNudge = Date()
+            _ = await checkForUpdate()
+        }
+    }
+
+    private func announce(_ latest: [Song], code: String, name room: String) {
+        let newest = latest.map(\.addedAt.timeIntervalSince1970).max() ?? 0
+        guard let base = announced[code] else { announced[code] = newest; saveAnnounced(); return }   // not for what was already there
+        let fresh = latest.filter { $0.addedAt.timeIntervalSince1970 > base && $0.addedBy != name }
+        if newest > base { announced[code] = newest; saveAnnounced() }
+        let looking = panelVisible && code == current
+        if notify, !looking, !fresh.isEmpty { Notifier.songsAdded(fresh, in: room, code: code) }
+    }
+
+    /// Tells you when a friend reacts to a song you added.
+    private func announceReactions(_ latest: [Song], room: String, code: String) {
+        var fresh: [(Song, Reaction)] = []
+        for song in latest where song.addedBy == name {
+            for r in song.reactions ?? [] where r.device != deviceID {
+                if announcedReactions.insert("\(code)|\(song.id)|\(r.device)|\(r.emoji)").inserted { fresh.append((song, r)) }
+            }
+        }
+        if announcedReactions.count > 800 { announcedReactions = Set(announcedReactions.shuffled().prefix(400)) }
+        UserDefaults.standard.set(Array(announcedReactions), forKey: "announcedReactions")
+        let first = reactionBaseline.contains(code)
+        reactionBaseline.insert(code)
+        // What was already there when you arrived isn't news.
+        guard first, notify, !fresh.isEmpty, !(panelVisible && code == current) else { return }
+        Notifier.reactions(fresh.map { ($0.0, $0.1) }, in: room, code: code)
+    }
+    private var reactionBaseline = Set<String>()
+
+    private func saveAnnounced() { UserDefaults.standard.set(announced, forKey: "announced") }
 
     private func refresh(_ code: String) {
         guard let remote else { return }
@@ -175,6 +239,8 @@ final class Bucket: ObservableObject {
                 now = Date()
                 unreachable.remove(code)
                 if latest != contents[code] { store(latest, in: code) }
+                announce(latest, code: code, name: rooms[i].name)
+                announceReactions(latest, room: rooms[i].name, code: code)
                 if seen[code] == nil { setSeen(code) }   // nothing is "new" when you first arrive
                 if panelVisible, code == current { markSeen() }
             } catch {
@@ -253,6 +319,8 @@ final class Bucket: ObservableObject {
         contents[code] = nil
         unreachable.remove(code)
         seen[code] = nil
+        announced[code] = nil
+        saveAnnounced()
         UserDefaults.standard.set(seen, forKey: "seen")
         try? FileManager.default.removeItem(at: file(code))
         if current == code { select(rooms.first?.code) }
@@ -342,14 +410,69 @@ final class Bucket: ObservableObject {
         }
     }
 
+    func isPlayed(_ song: Song) -> Bool { played.contains(song.id) }
+
+    /// Songs from friends that you haven't played in the bucket you're looking at.
+    var unplayedCount: Int { songs.filter { $0.addedBy != name && !played.contains($0.id) }.count }
+
+    private func markPlayed(_ song: Song) {
+        guard played.insert(song.id).inserted else { return }
+        UserDefaults.standard.set(Array(played), forKey: "played")
+    }
+
+    func syncLogin() { opensAtLogin = LoginItem.isOn }
+
+    func setLogin(_ on: Bool) {
+        if let message = LoginItem.set(on) { status = message }
+        syncLogin()
+    }
+
+    /// Reacts to a song, or takes the reaction back if you tap the same one again.
+    func react(to song: Song, with emoji: String) {
+        let mine = song.reactions?.first { $0.device == deviceID }
+        let chosen = mine?.emoji == emoji ? "" : emoji
+        let target = current
+        let key = target ?? Self.local
+        var updated = song
+        var list = (song.reactions ?? []).filter { $0.device != deviceID }
+        if !chosen.isEmpty { list.append(Reaction(emoji: chosen, name: name, device: deviceID)) }
+        updated.reactions = list.isEmpty ? nil : list
+        store((contents[key] ?? []).map { $0.id == song.id ? updated : $0 }, in: key)
+        Task {
+            do {
+                if let remote, let target {
+                    try await remote.react(to: song, in: target, device: deviceID, name: name, emoji: chosen)
+                }
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
     func play(_ song: Song) {
+        markPlayed(song)
         let player = player
         status = "Opening \(song.title)…"
         Task {
             let how = await Lookup.playback(for: song, in: player)
-            if player == .spotify, song.service == .spotify, !how.isSearch, startSpotify(song.trackID) {
-                status = "Playing in Spotify"
-                return
+            if player == .spotify, song.service == .spotify, !how.isSearch {
+                let before = NowPlaying.spotifyReply()
+                if startSpotify(song.trackID) {
+                    // Spotify can refuse without saying so, so check that it really started.
+                    for _ in 0..<8 {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        if NowPlaying.spotifyStarted(song.trackID, before: before, now: NowPlaying.spotifyReply()) {
+                            status = "Playing in Spotify"
+                            return
+                        }
+                    }
+                    // Spotify wouldn't play it, so look for it instead.
+                    let term = Lookup.searchTerm(for: song).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                    if let url = URL(string: "spotify:search:\(term)"), NSWorkspace.shared.open(url) {
+                        status = "Spotify couldn't play that one, so I searched for it."
+                        return
+                    }
+                }
             }
             // An app link comes first; if that app isn't installed the web page is next.
             guard how.urls.contains(where: { NSWorkspace.shared.open($0) }) else {

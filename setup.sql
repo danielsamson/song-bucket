@@ -45,6 +45,26 @@ alter table public.songs add constraint songs_track_id_ok check (
 
 alter table public.songs add column if not exists note text check (char_length(note) <= 80);
 
+-- One reaction per person (really: per device) per song. Removed with the song.
+create table if not exists public.reactions (
+  code text not null,
+  service text not null,
+  track_id text not null,
+  device text not null check (device ~ '^[A-Za-z0-9-]{8,64}$'),
+  name text not null check (char_length(name) between 1 and 60),
+  emoji text not null check (emoji in ('❤️', '🔥', '🙌', '😂', '🎧')),
+  created_at timestamptz not null default now(),
+  primary key (code, service, track_id, device),
+  foreign key (code, service, track_id) references public.songs on delete cascade
+);
+alter table public.reactions enable row level security;
+revoke all on public.reactions from anon, authenticated;
+
+-- Facts about the app itself, such as the newest release. Written by the release script, never by the app.
+create table if not exists public.app_info (key text primary key, value text not null);
+alter table public.app_info enable row level security;
+revoke all on public.app_info from anon, authenticated;
+
 alter table public.buckets enable row level security;
 alter table public.songs enable row level security;
 revoke all on public.buckets, public.songs from anon, authenticated;
@@ -129,11 +149,15 @@ begin
   end if;
   return coalesce((
     select jsonb_agg(jsonb_build_object(
-      'service', service, 'trackID', track_id, 'country', country, 'title', title,
-      'artist', artist, 'seconds', seconds, 'artwork', artwork, 'addedBy', added_by,
-      'note', note, 'addedAt', extract(epoch from added_at)) order by added_at desc)
-    from public.songs
-    where code = p_code and added_at > now() - interval '7 days'
+      'service', s.service, 'trackID', s.track_id, 'country', s.country, 'title', s.title,
+      'artist', s.artist, 'seconds', s.seconds, 'artwork', s.artwork, 'addedBy', s.added_by,
+      'note', s.note, 'addedAt', extract(epoch from s.added_at),
+      'reactions', coalesce((select jsonb_agg(jsonb_build_object('emoji', r.emoji, 'name', r.name, 'device', r.device) order by r.created_at)
+                             from public.reactions r
+                             where r.code = s.code and r.service = s.service and r.track_id = s.track_id), '[]'::jsonb))
+      order by s.added_at desc)
+    from public.songs s
+    where s.code = p_code and s.added_at > now() - interval '7 days'
   ), '[]'::jsonb);
 end $$;
 
@@ -186,6 +210,37 @@ begin
     set added_at = now(), added_by = excluded.added_by;
 end $$;
 
+create or replace function public.react(
+  p_code text, p_service text, p_track_id text, p_device text, p_name text, p_emoji text
+) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.buckets where code = p_code) then
+    raise exception 'No bucket has that invite code.';
+  end if;
+  if p_emoji is null or p_emoji = '' then
+    delete from public.reactions
+    where code = p_code and service = p_service and track_id = p_track_id and device = p_device;
+    return;
+  end if;
+  if not exists (select 1 from public.songs where code = p_code and service = p_service and track_id = p_track_id) then
+    raise exception 'That song is gone.';
+  end if;
+  if (select count(*) from public.reactions where code = p_code and service = p_service and track_id = p_track_id) >= 50
+     and not exists (select 1 from public.reactions where code = p_code and service = p_service and track_id = p_track_id and device = p_device) then
+    raise exception 'That song has plenty of reactions already.';
+  end if;
+  insert into public.reactions (code, service, track_id, device, name, emoji)
+  values (p_code, p_service, p_track_id, p_device, p_name, p_emoji)
+  on conflict (code, service, track_id, device) do update
+    set emoji = excluded.emoji, name = excluded.name, created_at = now();
+end $$;
+
+create or replace function public.latest_version() returns text
+language sql security definer set search_path = '' stable as $$
+  select value from public.app_info where key = 'latest_version';
+$$;
+
 create or replace function public.remove_song(p_code text, p_service text, p_track_id text) returns void
 language sql security definer set search_path = '' as $$
   delete from public.songs where code = p_code and service = p_service and track_id = p_track_id;
@@ -194,8 +249,8 @@ $$;
 revoke all on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
   public.add_song_v2(text, text, text, text, text, text, text, int, text, text),
-  public.remove_song(text, text, text) from public;
+  public.remove_song(text, text, text), public.latest_version(), public.react(text, text, text, text, text, text) from public;
 grant execute on function public.create_bucket(text), public.bucket_name(text), public.rename_bucket(text, text), public.list_songs(text), public.list_songs_v2(text),
   public.add_song(text, text, text, text, text, text, text, int, text),
   public.add_song_v2(text, text, text, text, text, text, text, int, text, text),
-  public.remove_song(text, text, text) to anon;
+  public.remove_song(text, text, text), public.latest_version(), public.react(text, text, text, text, text, text) to anon;

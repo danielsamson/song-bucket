@@ -8,7 +8,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 for ARCH in arm64 x86_64; do   # Apple silicon and Intel
   swiftc -O -target $ARCH-apple-macos14.0 -parse-as-library \
-    Core.swift Share.swift Update.swift Model.swift UI.swift Logos.swift NowPlaying.swift Motion.swift MenuIcon.swift App.swift -o "$TMP/$ARCH"
+    Core.swift Share.swift Update.swift Model.swift UI.swift Logos.swift NowPlaying.swift Notifier.swift LoginItem.swift Motion.swift MenuIcon.swift App.swift -o "$TMP/$ARCH"
 done
 lipo -create "$TMP/arm64" "$TMP/x86_64" -output "$APP/Contents/MacOS/SongBucket"
 

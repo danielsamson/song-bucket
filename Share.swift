@@ -64,6 +64,17 @@ struct Remote {
         _ = try await call("add_song_v2", args)
     }
 
+    /// Sets your reaction to a song; an empty emoji takes it back.
+    func react(to song: Song, in code: String, device: String, name: String, emoji: String) async throws {
+        _ = try await call("react", ["p_code": code, "p_service": song.service.rawValue, "p_track_id": song.trackID,
+                                     "p_device": device, "p_name": String(name.prefix(60)), "p_emoji": emoji])
+    }
+
+    /// The newest released version, which the release script writes down.
+    func latestVersion() async throws -> String? {
+        try JSONDecoder().decode(String?.self, from: try await call("latest_version", [:]))
+    }
+
     func remove(_ song: Song, from code: String) async throws {
         _ = try await call("remove_song", ["p_code": code, "p_service": song.service.rawValue, "p_track_id": song.trackID])
     }

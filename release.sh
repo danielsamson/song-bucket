@@ -85,3 +85,12 @@ gh release create "v$VERSION" --verify-tag --title "Song Bucket $VERSION" --note
   dist/Song-Bucket.dmg dist/SongBucket-update.zip dist/SongBucket-update.zip.sig ||
   fail "The tag is pushed but the release failed. Retry with:
 gh release create v$VERSION --verify-tag --notes-file dist/notes.md dist/Song-Bucket.dmg dist/SongBucket-update.zip dist/SongBucket-update.zip.sig"
+
+# Tell the database, so running apps notice within seconds. Best effort: apps also check GitHub every few hours.
+REF="$(python3 -I -c 'import json,os,re; u=json.load(open(os.path.expanduser("~/.config/songbucket/sharing.json")))["url"]; print(re.match(r"https://([a-z0-9]+)\.supabase\.co", u).group(1))' 2>/dev/null || true)"
+if [ -n "$REF" ] && npx --yes supabase@latest db query --remote="$REF" \
+  "insert into public.app_info (key, value) values ('latest_version', '$VERSION') on conflict (key) do update set value = excluded.value;" --yes >/dev/null 2>&1; then
+  echo "Told the database about $VERSION."
+else
+  echo "Couldn't tell the database about $VERSION; running apps will find it through GitHub within a few hours."
+fi
