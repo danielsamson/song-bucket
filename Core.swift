@@ -338,12 +338,14 @@ enum Lookup {
         }
     }
 
-    /// What to search for on another service. YouTube titles already include the artist.
+    /// What to search for on another service. Many YouTube titles already read "Artist - Song",
+    /// so the artist is only added when the title doesn't contain it.
     static func searchTerm(for song: Song) -> String {
-        if song.service == .youtube {
-            return song.title.replacingOccurrences(of: "\\s*[\\(\\[][^\\)\\]]*[\\)\\]]", with: "", options: .regularExpression)
-        }
-        return "\(song.artist) \(song.title)"
+        guard song.service == .youtube else { return "\(song.artist) \(song.title)" }
+        let title = song.title.replacingOccurrences(of: "\\s*[\\(\\[][^\\)\\]]*[\\)\\]]", with: "", options: .regularExpression)
+        let artist = song.artist.trimmingCharacters(in: .whitespaces)
+        if artist.isEmpty || normal(title).contains(normal(artist)) { return title }
+        return "\(artist) \(title)"
     }
 
     private static func appleCandidates(_ term: String) async -> [(Candidate, String)] {

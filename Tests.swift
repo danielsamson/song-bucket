@@ -79,6 +79,12 @@ enum Tests {
         check(!mixOpen.isSearch && mixOpen.urls[0].host == "www.mixcloud.com", "mixes open on their own page")
         check(Service.players.count == 5 && !Service.players.contains(.mixcloud), "mix services are not players")
 
+        func yt(_ title: String, _ artist: String) -> Song {
+            Song(service: .youtube, trackID: "dQw4w9WgXcQ", country: nil, title: title, artist: artist, seconds: nil, artwork: nil, addedBy: "t", addedAt: Date())
+        }
+        check(Lookup.searchTerm(for: yt("Fasso", "Eboni Band")) == "Eboni Band Fasso", "youtube music track keeps its artist")
+        check(Lookup.searchTerm(for: yt("Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)", "Rick Astley")) == "Rick Astley - Never Gonna Give You Up", "youtube video title not doubled")
+
         // An older bucket entry must not break loading, and a newer service must not either.
         let mixed = #"[{"service":"spotify","trackID":"6DLIA4CxJsCYISx81qob0H","title":"A","artist":"B","addedBy":"c","addedAt":1700000000},{"service":"futureService","trackID":"x","title":"A","artist":"B","addedBy":"c","addedAt":1700000000}]"#
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970
